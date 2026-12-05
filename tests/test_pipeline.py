@@ -1,4 +1,4 @@
-"""Offline tests: a fake structured LLM replaces Gemini, so no API key is needed."""
+
 
 from datetime import date
 
