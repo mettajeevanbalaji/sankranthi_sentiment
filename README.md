@@ -1,80 +1,37 @@
-# Sankranthi Business Sentiment (LangChain + Gemini)
+# Sankranthi Sentiment — Chain-of-Thought with LangChain + Gemini
 
-Chain-of-Thought sentiment analysis of **cultural, business and harvest** mood for the upcoming
-Sankranthi / Pongal festival in **Andhra Pradesh, Telangana, Tamil Nadu, Kerala, Karnataka**.
+Analyses **cultural, business and harvesting** sentiment for Sankranthi in Andhra Pradesh, Telangana, Tamil Nadu, Kerala and Karnataka.
 
-## Quick start
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env   # then put your Gemini key in .env
-python main.py                # all 5 states
-python main.py --states "Tamil Nadu" kerala
-python main.py --no-save
-pytest                        # offline tests, no API key needed
-```
-
-On macOS/Linux:
-
+## Run (3 steps)
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-cp .env.example .env          # then put your Gemini key in .env
-python main.py
-python main.py --states "Tamil Nadu" kerala
-python main.py --no-save
-pytest                        # offline tests, no API key needed
+pip install -r requirements.txt
+python app.py --all --demo          # no key needed, offline test
+cp .env.example .env                # put your Gemini key in .env
+python app.py --all                 # real Gemini run (5 API calls)
 ```
-
-Output: Markdown printed to the terminal, plus JSON + Markdown files in `./reports/`.
-
-## How it works
-
+Beautiful web interface (colored cards, overview table, downloads):
+```bash
+python -m streamlit run ui.py
 ```
-CLI -> allow-listed states -> ChatPromptTemplate (CoT) -> Gemini .with_structured_output(StateSentiment)
-    -> .with_retry -> chain.batch (parallel, per-state error isolation) -> RegionReport -> JSON / Markdown
-```
+One state: `python app.py --state Kerala`. Output: `results/sankranthi_sentiment.json` and `.csv`.
+The default model is `gemini-3.8-flash`; override it by setting `GEMINI_MODEL` in `.env`.
 
-**Chain-of-Thought prompt** (`prompts.py`): the model must work through 7 ordered steps (festival profile,
-cultural mood, harvest conditions, business demand, risks, scoring, self-check) and record each in the
-`reasoning_steps` field. The reasoning is therefore structured, validated and shown in the report.
-
-## Structure (modularity)
-
-| File | Responsibility |
+## Files
+| File | Job |
 |---|---|
-| `config.py` | Env/.env settings, validation, `SecretStr` API key |
-| `states.py` | Allow-list of states + local festival context |
-| `prompts.py` | CoT system/human prompt |
-| `schemas.py` | Pydantic output contract, score labels, regional aggregate |
-| `llm.py` | Gemini client factory (only place touching the Gemini SDK) |
-| `chain.py` | LCEL chain, retries, parallel batch, failure isolation |
-| `report.py` | Markdown/JSON rendering and safe file writing |
-| `cli.py` / `main.py` | Argument parsing, exit codes |
-| `exceptions.py` | Typed errors |
+| `prompts.py` | Chain-of-Thought prompt (5 reasoning steps per aspect) |
+| `models.py` | Pydantic schema for the structured answer |
+| `chain.py` | `prompt \| ChatGoogleGenerativeAI \| PydanticOutputParser` + retry |
+| `config.py` | States list, API key from environment |
+| `ui.py` | Streamlit web interface |
+| `demo.py` | Offline sample model for `--demo` |
+| `app.py` | CLI, per-state error handling, saves JSON/CSV |
 
-## Secure coding
+## Checklist
+1. **Task completeness** – 5 states × 3 aspects, saved as JSON and CSV.
+2. **Secure coding** – key only from env/.env (git-ignored), never printed; state names allow-listed; no eval.
+3. **Modularity** – prompt, schema, chain, config, CLI separated.
+4. **Error handling** – missing key, API failure, bad output; one failing state does not stop the rest.
+5. **LangChain API** – `ChatPromptTemplate`, `ChatGoogleGenerativeAI`, `PydanticOutputParser`, LCEL `|`, `.with_retry()`.
 
-- API key only from environment/`.env`; held as `SecretStr` (never in `repr`/logs); `.env` is git-ignored.
-- User input is never placed in the prompt: states must match an allow-list, so no prompt injection.
-- LLM output is schema-validated (score ranges, list sizes); identity fields are overwritten in code.
-- Fixed output file names, resolved output directory, no `eval`/shell calls, error messages truncated.
-- Last-resort handler prints only the exception type, not tracebacks that could expose secrets.
-
-## Error handling
-
-- Missing/invalid config -> `ConfigError`; bad state -> `InvalidStateError` (exit code 2).
-- Transient API/network errors -> retried by the Gemini client (`max_retries`, `timeout`).
-- Malformed or invalid structured output -> retried by `Runnable.with_retry` with exponential backoff.
-- One state failing does not stop the rest (`return_exceptions=True`); exit code 1 signals partial failure;
-  `AnalysisError` only if all states fail.
-
-## Notes and limits
-
-- Gemini has **no live data** here; results are informed estimates from model knowledge. The prompt tells
-  the model not to invent statistics and to lower its confidence when unsure.
-- Default model is `gemini-2.5-flash`; change with `--model` or `GEMINI_MODEL`.
-- Exit codes: 0 ok, 1 partial failure, 2 config/input error, 3 unexpected, 130 interrupted.
+Model output is general knowledge, not live data. Test: `pip install pytest && python -m pytest`.
